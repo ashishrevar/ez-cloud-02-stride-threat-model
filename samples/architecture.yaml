@@ -1,0 +1,18 @@
+# Synthetic training architecture; no endpoints exist.
+internet_ingress:
+  - {name: edge-waf, accepts: "0.0.0.0/0 HTTPS:443", forwards_to: web}
+components:
+  - {name: web, zone: public-subnet, tier: compute, accepts: ["edge-waf:443"], calls: ["api:8443", "internal-webhook:9000"]}
+  - {name: api, zone: private-subnet, tier: compute, accepts: ["web:8443"], calls: ["database:5432", "object-store:443"], iam_role: api-runtime-role}
+  - {name: internal-webhook, zone: private-subnet, tier: compute, accepts: ["web:9000"], auth_required: false, calls: ["deployment-bot"]}
+  - {name: database, zone: data-subnet, tier: datastore, accepts: ["api:5432"], contains: "customer PII and order ledgers"}
+  - {name: object-store, zone: managed-service, tier: datastore, accepts: ["api:443"], contains: "customer exports", versioning: false}
+identities:
+  - {name: api-runtime-role, permissions: ["s3:GetObject", "rds:Connect"], iam_pass_role: false}
+  - {name: deployment-bot, permissions: ["iam:PassRole", "lambda:UpdateFunctionCode"], resource_scope: "*"}
+  - {name: analyst, permissions: ["logs:FilterLogEvents"], resource_scope: "audit-trail"}
+trust_boundaries:
+  - {id: tb-1, from: internet, to: public-subnet}
+  - {id: tb-2, from: public-subnet, to: private-subnet}
+  - {id: tb-3, from: private-subnet, to: data-subnet}
+  - {id: tb-4, from: ci-cd, to: control-plane}
